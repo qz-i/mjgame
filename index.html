@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#122b26">
-<meta name="description" content="32 格环形宝箱棋模型 A 的最优策略、概率分布和精确动作查询。">
-<title>环形宝箱棋 · 模型 A</title>
+<meta name="description" content="32 格环形宝箱棋模型 A 倍率转盘版的最优策略、概率分布和精确动作查询。">
+<title>环形宝箱棋 · 模型 A · 倍率转盘版</title>
 <style>
 :root{color-scheme:light;--paper:#f8f5ec;--ink:#172d26;--muted:#526258;--green:#173e32;--lime:#e3f194;--line:#dcded0}
 *{box-sizing:border-box}
@@ -38,7 +38,7 @@ figcaption{margin-top:12px;display:flex;justify-content:center;gap:8px 16px;flex
 footer{border-top:1px solid var(--line);padding:0 0 32px;color:var(--muted);font-size:.84rem}
 @media(max-width:770px){.hero{grid-template-columns:1fr}.hero figure{width:min(100%,420px);margin-inline:auto}.cards{grid-template-columns:1fr}}
 @media(max-width:390px){.wrap{width:calc(100% - 28px)}.hero{padding:18px}.stats dt{font-size:.76rem}}
-</style>
+.wheel-band{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:16px 0 0}.wheel-band>div{padding:10px 5px;background:#fffdf7;border:1px solid var(--line);border-radius:10px;text-align:center}.wheel-band b,.wheel-band span{display:block;font-size:.82rem}.wheel-band span{font-family:ui-monospace,monospace;color:var(--muted);font-size:.76rem}.wheel-band .special{background:#e9f3ce;border-color:#b7ce92;color:#214a32}@media(max-width:520px){.wheel-band{gap:4px}.wheel-band b{font-size:.65rem}.wheel-band>div{padding:8px 2px}}</style>
 </head>
 <body id="top">
 <div class="wrap">
@@ -48,7 +48,7 @@ footer{border-top:1px solid var(--line);padding:0 0 32px;color:var(--muted);font
 <div>
 <p class="kicker">32 格环形棋盘 · 模型 A</p>
 <h1>宝箱棋的<br><span>最优策略</span></h1>
-<p class="lead">从 180 颗普通骰和 5 颗遥控骰出发，用精确动态规划计算怎样掷骰能获得最多的期望宝箱。</p>
+<p class="lead"><strong>新版转盘：</strong>下次实际步数可加倍或减半（向上取整），一次生效。<br>从 180 颗普通骰和 5 颗遥控骰出发，用精确动态规划计算怎样掷骰能获得最多的期望宝箱。</p>
 <div class="actions"><a class="button" href="dice_treasure_model_a/report.html#strategy">查询最优动作 ↗</a><a class="button secondary" href="dice_treasure_model_a/report.html">阅读完整报告</a></div>
 </div>
 <figure>
@@ -58,10 +58,10 @@ footer{border-top:1px solid var(--line);padding:0 0 32px;color:var(--muted);font
 <figcaption><span><i class="dot"></i>普通格</span><span><i class="dot wheel"></i>转盘格</span><span><i class="dot reward"></i>奖励骰格</span></figcaption>
 </figure>
 </header>
-<dl class="stats">
-<div><dt>期望宝箱</dt><dd>11.968 <small>次</small></dd></div>
-<div><dt>期望点数</dt><dd>10.258 <small>分</small></dd></div>
-<div><dt>期望圈数</dt><dd>21.363 <small>圈</small></dd></div>
+<section class="wheel-band" aria-label="新版转盘概率"><div><b>立即 +1</b><span>1/6</span></div><div><b>刷新宝箱</b><span>1/6</span></div><div class="special"><b>下次 ×2</b><span>1/6</span></div><div class="special"><b>下次 ⌈÷2⌉</b><span>1/6</span></div><div><b>无效果</b><span>1/3</span></div></section><dl class="stats">
+<div><dt>期望宝箱</dt><dd>11.957 <small>次</small></dd></div>
+<div><dt>期望点数</dt><dd>10.249 <small>分</small></dd></div>
+<div><dt>期望圈数</dt><dd>21.652 <small>圈</small></dd></div>
 </dl>
 <section class="resources" id="resources">
 <h2>报告与数据</h2>

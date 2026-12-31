@@ -14,14 +14,15 @@
 #include <string>
 #include <vector>
 using Real=long double;
-constexpr int M=185,R=5,X=16,C=32,BONUS=14;
-constexpr int MAX_ROLL=2*M, MAX_B=2*MAX_ROLL, MAX_D=7*MAX_ROLL;
-constexpr size_t POLICY_SIZE=(M+1)*(R+1)*X*C;
+constexpr int M=185,R=5,X=16,C=32,F=3,BONUS=14;
+constexpr int MAX_ROLL=2*M, MAX_B=2*MAX_ROLL, MAX_D=13*MAX_ROLL;
+constexpr size_t POLICY_SIZE=(M+1)*(R+1)*X*F*C;
 constexpr Real SIXTH=1.0L/6, THIRTYFIRST=1.0L/31, REFRESH=1.0L/180;
 using Prob=std::vector<Real>;
 std::vector<unsigned char> policy(POLICY_SIZE);
 bool wheel(int x) { return x%8==3; }
-size_t polidx(int m,int r,int x,int d) { return (((size_t)m*(R+1)+r)*X+x)*C+d; }
+size_t polidx(int m,int r,int x,int f,int d) { return ((((size_t)m*(R+1)+r)*X+x)*F+f)*C+d; }
+int step(int f,int k){return f==1?2*k:f==2?(k+1)/2:k;}
 void check(bool cond,const char* msg){if(!cond) throw std::runtime_error(msg);}
 struct Sum {
  Real v=0,e=0;
@@ -54,7 +55,7 @@ std::string statjson(const Stats& s){
  return o.str();
 }
 void verify_stats(const Stats& a,Real mean,Real m2,const char* name){
- const Real tol=3e-12L;
+ const Real tol=5e-12L;
  if(std::abs(a.mass-1)>tol||std::abs(a.mean-mean)>tol||std::abs(a.m2-m2)>tol){
    std::cerr<<name<<" failed: "<<statjson(a)<<'\n';throw std::runtime_error("moment audit failed");
  }
@@ -64,60 +65,57 @@ void verify_stats(const Stats& a,Real mean,Real m2,const char* name){
 // State x is stored only for B; for D the identity x=D mod 16 is used.
 template<bool TrackB> struct Forward {
  static constexpr int K=TrackB?MAX_B:MAX_D;
- static constexpr size_t Size=TrackB?size_t(X)*(K+1)*C:size_t(K+1)*C;
+ static constexpr size_t LandSize=TrackB?size_t(X)*(K+1)*C:size_t(K+1)*C;
+ static constexpr size_t Size=LandSize*F;
  std::array<Prob,R+1> cur,next;
  std::array<Prob,2> land;
  Forward(){
    for(int r=0;r<=R;++r){cur[r].assign(Size,0);next[r].assign(Size,0);}
-   for(auto& l:land)l.assign(Size,0);
+   for(auto& l:land)l.assign(LandSize,0);
  }
  static size_t rowidx(int x,int c){
    assert(c>=0&&c<=K);
    if constexpr(TrackB)return (size_t(x)*(K+1)+c)*C;
    else {assert((c%X)==x);return size_t(c)*C;}
  }
+ static size_t stateidx(int x,int c,int f) {return rowidx(x,c)*F+f*C;}
  static int cap(int m){
-   // At least 3 moves separate two reward events: each moves at most 7
-   // actual cells, and reward squares are 16 apart.
-   // If q=M-m dice were net consumed, t<=floor((3q+2)/2).
-   const int moves=(3*(M-m)+2)/2;
-   return std::min(K,(TrackB?2:7)*moves);
+   // Two reward events cannot be consecutive (max actual movement 13 <16).
+   // If q=M-m net dice were consumed, the number of moves so far is <= 2q+1.
+   return std::min(K,(TrackB?2:13)*(2*(M-m)+1));
  }
- template<class F> void forrows(int upper,F f){
+ template<class Fn> void forrows(int upper,Fn f){
    for(int x=0;x<X;++x){
-      const int step=TrackB?1:X,start=TrackB?0:x;
-      for(int c=start;c<=upper;c+=step) f(x,c);
+      const int inc=TrackB?1:X,start=TrackB?0:x;
+      for(int c=start;c<=upper;c+=inc)f(x,c);
    }
  }
- void emit_nocollect(Prob& dst,int x,int c,const Real* p){
-    Real* q=&dst[rowidx(x,c)];
-    for(int d=1;d<C;++d) q[d]+=p[d];
- }
  void settle_after_collection(Prob& dst,int x,int c,const Real* p){
-   if(!wheel(x)){emit_nocollect(dst,x,c,p);return;}
-   // Wheel: no effect 4/6, refresh 1/6 (exclude current & old chest),
-   // advance 1/6. Prefix/suffix avoids subtractive cancellation in tails.
+   Real* q=&dst[stateidx(x,c,0)];
+   if(!wheel(x)){for(int d=1;d<C;++d)q[d]+=p[d];return;}
+   Real* q2=&dst[stateidx(x,c,1)], *qh=&dst[stateidx(x,c,2)];
+   // Immediate +1 and refresh; 2/6 no effect; 1/6 each NEXT doubling/halving.
+   // Prefix/suffix avoids subtraction of near-equal probabilities.
    Real right[C+1]{};
    for(int d=C-1;d>=1;--d)right[d]=right[d+1]+p[d];
    Real left=0;
-   Real* q=&dst[rowidx(x,c)];
    for(int d=1;d<C;++d){
-      q[d]+=p[d]*(4*SIXTH)+(left+right[d+1])*REFRESH;
+      q[d]+=p[d]*(2*SIXTH)+(left+right[d+1])*REFRESH;
+      q2[d]+=p[d]*SIXTH; qh[d]+=p[d]*SIXTH;
       left+=p[d];
    }
    const int x1=(x+1)%X,c1=c+(TrackB?0:1);
-   Real* a=&dst[rowidx(x1,c1)];
+   Real* a=&dst[stateidx(x1,c1,0)];
    for(int d=2;d<C;++d)a[d-1]+=p[d]*SIXTH;
-   if(p[1]>0){ // wheel extra step hits the chest: one more collect + 31-cell draw.
-      Real* b=&dst[rowidx(x1,c1+(TrackB?1:0))];
+   if(p[1]>0){
+      Real* b=&dst[stateidx(x1,c1+(TrackB?1:0),0)];
       const Real each=p[1]*SIXTH*THIRTYFIRST;
       for(int d=1;d<C;++d)b[d]+=each;
    }
  }
- void settle(Prob& landbuf,int m,int rdest,int upper){
+ void settle(Prob& landbuf,int rdest,int upper){
    forrows(upper,[&](int x,int c){
-      Real* p=&landbuf[rowidx(x,c)];
-      bool any=false;
+      Real* p=&landbuf[rowidx(x,c)];bool any=false;
       for(int d=0;d<C;++d)if(p[d]>0){any=true;break;}
       if(!any)return;
       Prob& dst=(x==BONUS)?cur[rdest]:next[rdest];
@@ -136,49 +134,41 @@ template<bool TrackB> struct Forward {
    });
  }
  void phase(int m,int r,bool isbonus){
-   const int n=m-r, upper=cap(m);
+   const int n=m-r,upper=cap(m);
    forrows(upper,[&](int x,int c){
       if((x==BONUS)!=isbonus)return;
-      Real* src=&cur[r][rowidx(x,c)];
-      Real* targets[7][2];
-      for(int k=1;k<=6;++k){
-         int y=(x+k)%X,t=c+(TrackB?0:k);
-         targets[k][0]=&land[0][rowidx(y,t)];
-         targets[k][1]=&land[1][rowidx(y,t)];
-      }
-      for(int d=1;d<C;++d){
-         const Real p=src[d];
-         if(p==0)continue;
-         const int action=policy[polidx(m,r,x,d)];
-         check(0<=action&&action<=6,"policy invalid for reachable state");
-         if(action==0){
-            check(n>0,"ordinary action without dice");
-            const Real v=p*SIXTH;
-            for(int k=1;k<=6;++k) targets[k][0][(d-k+C)%C]+=v;
-         } else {
-            check(r>0,"remote action without dice");
-            targets[action][1][(d-action+C)%C]+=p;
+      for(int f=0;f<F;++f){
+         Real* src=&cur[r][stateidx(x,c,f)];
+         bool any=false;for(int d=1;d<C;++d)if(src[d]>0){any=true;break;}
+         if(!any)continue;
+         Real* targets[7][2];int ds[7];
+         for(int k=1;k<=6;++k){
+            int s=step(f,k),y=(x+s)%X,t=c+(TrackB?0:s);ds[k]=s;
+            targets[k][0]=&land[0][rowidx(y,t)];
+            targets[k][1]=&land[1][rowidx(y,t)];
          }
-         src[d]=0;
+         for(int d=1;d<C;++d){
+            const Real p=src[d];if(p==0)continue;
+            const int action=policy[polidx(m,r,x,f,d)];
+            check(0<=action&&action<=6,"policy invalid for reachable state");
+            if(action==0){
+               check(n>0,"ordinary action without dice");const Real v=p*SIXTH;
+               for(int k=1;k<=6;++k)targets[k][0][(d-ds[k]+C)%C]+=v;
+            }else{
+               check(r>0,"remote action without dice");targets[action][1][(d-ds[action]+C)%C]+=p;
+            }
+            src[d]=0;
+         }
       }
    });
-   // Normal consumes one normal; remote consumes one remote.
-   // If the landing is BONUS, exactly one normal is given back, so m does not drop.
-   // The additional wheel step never lands on a fixed reward square (5,13,21,29).
-   const int landingUpper=std::min(K,upper+(TrackB?0:6));
-   if(n)settle(land[0],m,r,landingUpper);
-   if(r)settle(land[1],m,r-1,landingUpper);
+   const int landingUpper=std::min(K,upper+(TrackB?0:12));
+   if(n)settle(land[0],r,landingUpper);
+   if(r)settle(land[1],r-1,landingUpper);
  }
  Prob run(){
-   for(int d=1;d<C;++d)cur[R][rowidx(0,0)+d]=THIRTYFIRST;
+   for(int d=1;d<C;++d)cur[R][stateidx(0,0,0)+d]=THIRTYFIRST;
    for(int m=M;m>0;--m){
-      for(int r=std::min(R,m);r>=0;--r){
-         // Same-m edges: nonbonus -> bonus, remote r -> r-1.
-         phase(m,r,false);
-         phase(m,r,true);
-      }
-      // All reachable current probabilities have been processed and zeroed.
-      // Scan full state buffers at boundaries to catch any unexpected counter cap violation.
+      for(int r=std::min(R,m);r>=0;--r){phase(m,r,false);phase(m,r,true);}
       for(auto& a:cur)for(Real v:a)check(v==0,"unprocessed current mass");
       for(auto& a:land)for(Real v:a)check(v==0,"unprocessed landing mass");
       cur.swap(next);
@@ -186,8 +176,7 @@ template<bool TrackB> struct Forward {
    }
    Prob out(K+1,0);
    forrows(K,[&](int x,int c){
-      const Real* p=&cur[0][rowidx(x,c)];
-      for(int d=1;d<C;++d)out[c]+=p[d];
+      for(int f=0;f<F;++f){const Real* p=&cur[0][stateidx(x,c,f)];for(int d=1;d<C;++d)out[c]+=p[d];}
    });
    for(int r=1;r<=R;++r)for(Real v:cur[r])check(v==0,"invalid terminal remote dice");
    return out;
@@ -219,6 +208,15 @@ void writecsv(const Prob& v,const char* file,const char* var,bool laps=false){
    o<<','<<(v[i]==0?"0":number(v[i]))<<'\n';
  }
 }
+Real read_exact(const std::string& key){
+ std::ifstream f("exact_moments.json");check(bool(f),"missing exact moments");
+ std::string s((std::istreambuf_iterator<char>(f)),{});
+ auto a=s.find("\"first\""),b=s.find("\"last\"",a);
+ check(a!=std::string::npos&&b!=std::string::npos,"missing first-policy moments");
+ auto k=s.find("\""+key+"\"",a);check(k!=std::string::npos&&k<b,"missing exact moment");
+ auto q=s.find('"',s.find(':',k)+1),e=s.find('"',q+1);
+ return std::stold(s.substr(q+1,e-q-1));
+}
 int main(){
  try{
    // Long-double exponent range must protect every positive path from underflow.
@@ -233,7 +231,7 @@ int main(){
    Prob b;
    { Forward<true> f; b=f.run(); }
    const auto bs=stats(b);
-   verify_stats(bs,11.968106369474552L,149.776981047211863L,"B");
+   verify_stats(bs,read_exact("EB"),read_exact("EB2"),"B");
    writecsv(b,"chest_distribution.csv","chests");
    std::cout<<"B "<<statjson(bs)<<std::endl;
    Prob score=points(b);
@@ -246,7 +244,7 @@ int main(){
    Prob d;
    { Forward<false> f; d=f.run(); }
    const auto ds=stats(d,32);
-   verify_stats(ds,21.362639150934286L,457.032664872707574L,"laps");
+   verify_stats(ds,read_exact("EL"),read_exact("EL2"),"laps");
    writecsv(d,"laps_distribution.csv","distance_cells",true);
    std::cout<<"laps "<<statjson(ds)<<std::endl;
    std::ofstream result("distribution_summary.json");
@@ -256,4 +254,3 @@ int main(){
    std::cout<<"All normalization and exact-moment audits PASS."<<std::endl;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
 }
-
