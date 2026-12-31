@@ -1,0 +1,16 @@
+{
+  "model": "A-v2",
+  "entries": 1714176,
+  "states": 1636800,
+  "scale": 1000000,
+  "format": "delta2-zigzag-leb128-v1",
+  "encodedLength": 2196442,
+  "rawBytes": 5142528,
+  "maxValue": 12.367981413542633,
+  "maxPolicyGap": 2.220446049250313e-16,
+  "initialEB": 11.95693109993255,
+  "policySha256": "d0f607f668740e7a045aaa2d816f6eb39b17b126bdca4fb0c3215a01854107c2",
+  "valueSha256": "b60c17a0e4611a0bc8f38681877c195d50a4b7c49cca069ed2be281db4175a5d",
+  "encodedSha256": "87729d2ae3338a27e0176f5689eac7d22dc938c2f786427cd47201e95e8218c1",
+  "quantizationAbsoluteError": 5e-7
+}
